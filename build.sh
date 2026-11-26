@@ -1,4 +1,4 @@
-#!/data/data/com.termux/files/usr/bin/sh
+#!/usr/bin/env bash
 set -eu
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -10,12 +10,26 @@ JAVA="$ROOT/app/src/main/java"
 MANIFEST="$ROOT/app/src/main/AndroidManifest.xml"
 RES="$ROOT/app/src/main/res"
 
-ANDROID_JAR="$TOOLS/android.jar"
 JYTHON_JAR="$TOOLS/jython-standalone.jar"
 ANDROID_JAR_URL="https://raw.githubusercontent.com/Sable/android-platforms/master/android-34/android.jar"
 JYTHON_JAR_URL="https://repo1.maven.org/maven2/org/python/jython-standalone/2.7.3/jython-standalone-2.7.3.jar"
 
 mkdir -p "$TOOLS" "$BUILD/classes" "$BUILD/res" "$BUILD/dex_app" "$OUT" "$ASSETS"
+
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [ -n "$SDK" ] && [ -d "$SDK/platforms" ] && [ -d "$SDK/build-tools" ]; then
+    PLATFORM=$(find "$SDK/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-*' | sort -V | tail -1)
+    BUILD_TOOLS=$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+    ANDROID_JAR="$PLATFORM/android.jar"
+    AAPT2="$BUILD_TOOLS/aapt2"
+    D8="$BUILD_TOOLS/d8"
+    APKSIGNER="$BUILD_TOOLS/apksigner"
+else
+    ANDROID_JAR="$TOOLS/android.jar"
+    AAPT2=aapt2
+    D8=d8
+    APKSIGNER=apksigner
+fi
 
 if [ ! -f "$ANDROID_JAR" ]; then
     curl -fsSL --max-time 300 -o "$ANDROID_JAR" "$ANDROID_JAR_URL"
@@ -30,9 +44,9 @@ mkdir -p "$ASSETS/Lib"
 unzip -qq -o "$JYTHON_JAR" 'Lib/*' -d "$ASSETS"
 rm -f "$ASSETS/Lib/.ready"
 
-aapt2 compile --dir "$RES" -o "$BUILD/res/resources.zip"
+"$AAPT2" compile --dir "$RES" -o "$BUILD/res/resources.zip"
 
-aapt2 link \
+"$AAPT2" link \
     -o "$BUILD/unsigned.apk" \
     -I "$ANDROID_JAR" \
     --manifest "$MANIFEST" \
@@ -50,14 +64,14 @@ javac -source 8 -target 8 -nowarn \
 
 rm -rf "$BUILD/dex_app"
 mkdir -p "$BUILD/dex_app"
-d8 --lib "$ANDROID_JAR" --classpath "$JYTHON_JAR" --min-api 26 \
+"$D8" --lib "$ANDROID_JAR" --classpath "$JYTHON_JAR" --min-api 26 \
     --output "$BUILD/dex_app" \
     $(find "$BUILD/classes" -name '*.class' -print)
 
 if [ ! -f "$TOOLS/jython-classes1.dex" ]; then
     rm -rf "$TOOLS/jython_dex"
     mkdir -p "$TOOLS/jython_dex"
-    d8 --lib "$ANDROID_JAR" --min-api 26 --output "$TOOLS/jython_dex" "$JYTHON_JAR"
+    "$D8" --lib "$ANDROID_JAR" --min-api 26 --output "$TOOLS/jython_dex" "$JYTHON_JAR"
     index=1
     for dex in "$TOOLS"/jython_dex/*.dex; do
         mv "$dex" "$TOOLS/jython-classes$index.dex"
@@ -99,12 +113,12 @@ if [ ! -f "$TOOLS/debug.jks" ]; then
         -dname "CN=PyKeepAlive, OU=Dev, O=Dev, L=NA, ST=NA, C=US" >/dev/null 2>&1
 fi
 
-apksigner sign \
+"$APKSIGNER" sign \
     --ks "$TOOLS/debug.jks" \
     --ks-pass pass:android \
     --key-pass pass:android \
     --out "$OUT/PyKeepAlive.apk" \
     "$BUILD/packed.apk"
 
-apksigner verify --verbose "$OUT/PyKeepAlive.apk"
+"$APKSIGNER" verify --verbose "$OUT/PyKeepAlive.apk"
 ls -lh "$OUT/PyKeepAlive.apk"
