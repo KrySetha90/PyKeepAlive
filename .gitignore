@@ -1,0 +1,5 @@
+tools/
+build/
+app/src/main/assets/Lib/
+app/src/main/assets/file.py
+*.pyc
